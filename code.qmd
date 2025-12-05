@@ -1,0 +1,332 @@
+---
+title: "R_Project_NOAHBRYAN"
+format: html
+editor: visual
+---
+
+## Final Project Codes
+
+## Cleaning the Data
+
+```{r}
+library(tidyverse)
+library(janitor)
+```
+
+```{r}
+df <- read.csv("WA_Fn-UseC_-Telco-Customer-Churn.csv")
+```
+
+```{r}
+head(df)
+```
+
+customerID = Customer ID
+
+gender = Whether the customer is a male or a female
+
+SeniorCitizen = Whether the customer is a senior citizen or not (1, 0)
+
+Partner = Whether the customer has a partner or not (Yes, No)
+
+Dependents = Whether the customer has dependents or not (Yes, No)
+
+tenure = Number of months the customer has stayed with the company
+
+PhoneService = Whether the customer has a phone service or not (Yes, No)
+
+MultipleLines = Whether the customer has multiple lines or not (Yes, No, No phone service)
+
+InternetService = Customer’s internet service provider (DSL, Fiber optic, No)
+
+OnlineSecurity = Whether the customer has online security or not (Yes, No, No internet service)
+
+```{r}
+summary(df)
+```
+
+Checking for duplicates
+
+```{r}
+df |>
+  duplicated() |>
+  sum() #no duplicates
+```
+
+```{r}
+df |>
+  summarise(across(everything(), n_distinct)) |>
+  pivot_longer(everything(),
+               names_to = "column",
+               values_to = "n_unique")
+```
+
+```{r}
+df <- df |>
+  select(-customerID) |> #remove customerID because it's no use
+  clean_names()|>
+  mutate(
+    across(c(partner, dependents, phone_service, multiple_lines, online_security,
+             online_backup, device_protection, tech_support, streaming_tv, streaming_movies,
+             paperless_billing), ~ if_else(.x == "Yes", 1, 0))
+  ) |>
+  mutate(
+    churn = factor(churn, labels = c("No", "Yes")),
+    gender = factor(gender, labels = c("Female", "Male")),
+    internet_service = factor(internet_service,
+                              levels = c("No", "Fiber optic", "DSL"),
+                              labels = c("No Internet", "Fiber Optic", "DSL")),
+    contract = factor(contract,
+                      levels = c("Month-to-month", "One year", "Two year"),
+                      labels = c("Month-to-Month", "One Year", "Two Year")),
+    payment_method = factor(payment_method,
+                        levels = c(
+                          "Bank transfer (automatic)",
+                          "Electronic check",
+                          "Credit card (automatic)",
+                          "Mailed check"
+                        ),
+                        labels = c(
+                          "Bank Transfer (Automatic)",
+                          "Electronic Check",
+                          "Credit Card (Automatic)",
+                          "Mailed Check"
+                        ))
+  )
+```
+
+```{r}
+colSums(is.na(df))
+```
+
+```{r}
+#because there are only 11 NAs I will drop all rows with NA
+df <- df |>
+  drop_na()
+```
+
+## Exploratory Data Analysis
+
+Let us plot churn. What is the mean for churning? From the plot below we can see that there is a big difference between customer churning and not.
+
+```{r}
+ggplot(df, aes(x = factor(churn))) + geom_bar(aes(fill = factor(churn)))
+mean(df$churn)
+```
+
+Let's see gender, does gender shows big impact in customer churn? From the table below, we can see the number of churn between female and male is not that big of a difference. The number of not churning between female and male is also not that big of a difference.
+
+```{r}
+table(df$gender, df$churn)
+```
+
+Let us see if contracts and internet service supports customer churn. From the plot below we can see that the result varies between contract. We can also see that the result for internet services that when people uses fiber optic as their internet service, they are more likely to churn. Payment methods also supports customer churn because as we can see, customers with Electronic check are more likely to churn compared to other payment methods.
+
+```{r}
+ggplot(df, aes(x = contract, fill = factor(churn))) + geom_bar(position = "fill")
+ggplot(df, aes(x = internet_service, fill = factor(churn))) + geom_bar(position = "fill")
+ggplot(df, aes(x = payment_method, fill = factor(churn))) + geom_bar(position = "fill")
+```
+
+Based on the total charges customers made, we can see that when they only spend a little money on the company, they are more likely to churn. When customers spend a lot of money in the company, they are more likely to not leave.
+
+```{r}
+ggplot(df, aes(x = total_charges, fill = factor(churn))) +
+  geom_density(alpha = 0.4)
+```
+
+\
+Does having tech support reduce customer churn? From the plot below, yes it does slightly.
+
+```{r}
+ggplot(df, aes(x = tech_support, fill = churn)) + geom_bar(position = "fill")
+```
+
+From the boxplot below we can see that it gives a negative correlation for churn. When a customer stays longer in the company, they are less likely to churn.
+
+```{r}
+ggplot(df, aes(x = factor(churn), y = tenure)) + geom_boxplot()
+```
+
+### Correlation
+
+Let us make a correlation plot
+
+```{r}
+library(corrplot)
+
+num_df <- df |>
+  select_if(is.numeric)
+corrplot(cor(num_df), method = "number")
+```
+
+This is not a perfect correlation plot because there are variables that are not included because they are a type of categorical and not numerical such as internet services, contract, and payment method. From here we can see that there are some factors such as monthly_charges and paperless_billing that supports customer churning. But we can also see that gender does not support customer churn based on the table and plot we did.
+
+```{r}
+library(tibble)
+
+corr_table <- tibble(
+  variable = names(sorted_corrs),
+  correlation = as.numeric(sorted_corrs)
+)
+corr_table
+```
+
+### Interaction
+
+A possible interaction that I think of could be `contract` and `tenure` because how long a customer stayed behave differently depending on contract type. As we also saw earlier, month-to-month customers who recently joined churn quickly while yearly customers tend to stay longer.
+
+Another possible interaction could be `internet_service` and `online_security`. Customers with DSL/Fiber need online security while customers without internet automatically have no security.
+
+According to the internet "Fiber optic internet is a broadband connection that uses light pulses sent through glass or plastic cables to deliver high speeds and a reliable connection". Another assumption that I can make would be `internet_service` and `tech_support` has interaction because fiber optic needs more tech support because of its complexity.
+
+## Modeling
+
+Let us make 4 models:
+
+The **first model** will be a simple model consisting of `contract`, `internet_service`, `payment_method`, `total_charges`, `tenure`, `monthly_charges`, and `paperless_billing`.
+
+The **second model** will be a model with all of the predictors.
+
+The **third model** will be simplified based on the coefficients that are statistically significant from the second model.
+
+The **fourth model** will be a model with all of the predictors from the full model but with interaction terms.
+
+### First Model
+
+Let us make our first model.
+
+```{r}
+first_mod <- glm(churn ~  contract + internet_service + payment_method + total_charges +
+                    tenure + monthly_charges + paperless_billing, data = df, family = binomial)
+summary(first_mod)
+```
+
+Based on our first model, we can see that almost all the features are statistically significant except when customers use credit cards and mailed check as their payment methods. It is also not a surprising to see that customers that does monthly_charges are more likely to churn compared to customer that has a one or two year contract.
+
+### Second Model
+
+Let's plot the full model
+
+```{r}
+full_mod <- glm(churn ~ . , data = df, family = binomial)
+summary(full_mod)
+```
+
+After plotting our full model, we can see that some of the coefficients are not statistically significant but because logistic regression is multivariate, therefore a predictor can be insignificant alone without affecting other predictors.
+
+For our next step lets compare our first and second model to see which one is better.
+
+```{r}
+anova(first_mod, full_mod, test = "Chisq")
+AIC(full_mod, first_mod)
+```
+
+From here we can see that the full model is better compared to our first model based on the low p-value and the lower AIC compared to our first model.
+
+### Third Model
+
+Let's make our third model which is the reduced model
+
+```{r}
+reduced_mod <- glm(churn ~ senior_citizen + tenure +
+                     multiple_lines + internet_service + contract +
+                     paperless_billing + payment_method + total_charges,
+                   data = df, family = binomial)
+summary(reduced_mod)
+```
+
+Let's compare it to our second model (full model)
+
+```{r}
+anova(reduced_mod, full_mod, method = "Chisq")
+AIC(full_mod, reduced_mod)
+```
+
+The result shows that our full model is still better compared to the reduced model. Our ANOVA shows that the full model has a lower deviance which is better. even though AIC punishes a model for having more variable. Therefore we can conclude that the full model still explains the data better.
+
+### Fourth Model (Final Model)
+
+```{r}
+interaction_mod <- glm(churn ~ . + contract:tenure + internet_service:online_security + 
+                         internet_service:tech_support, data = df, family = binomial)
+summary(interaction_mod)
+```
+
+```{r}
+anova(full_mod, interaction_mod, method = "Chisq")
+AIC(interaction_mod, full_mod)
+```
+
+Here is a breakthrough! After adding theoretically motivated interaction terms (contract × tenure, internet_service × online_security, and internet_service × tech_support), the interaction model was compared to the original full model using a likelihood ratio test and AIC.
+
+The deviance for the interaction model is lower compare to the full model which is good. The AIC for the interaction_mod is also lower compared to our full model. This indicates that the interaction terms provide meaningful improvements in explaining customer churn.
+
+```{r}
+exp(coef(interaction_mod))
+```
+
+There are 2 values of the coefficients that is NA because there was nothing new for the model to learn from that variable, its value was completely determined by other variables, so R removes it to avoid breaking the model
+
+DSL x security is removed because the interaction DSL x security can be reconstructed from the main effect of security, main effect of DSL, and interaction of Fiber x security.
+
+DSL × security (redundant because Fiber×security + main effects already defines it)
+
+## How accurately can our model predict new customers?
+
+Now that we have discovered which coefficients are heavily associated with customer churn, we can see if our model is useful for predicting new data or just explaining existing data. We will do this by splitting our data into training and testing data and re-training our model on only the training data. We will then attempt to predict the churn for the testing data and see how accurate it is.
+
+```{r}
+n_train <- round(0.7 * nrow(df))
+train_inds <- sample(1:nrow(df), n_train)
+df_train <- df[train_inds, ]
+df_val <- df[-train_inds, ]
+```
+
+```{r}
+interaction_mod_train <- glm(churn ~ . + contract:tenure + internet_service:online_security + 
+                         internet_service:tech_support, data = df_train, family = binomial)
+summary(interaction_mod_train)
+```
+
+We will use this model to predict the churn for the testing data.
+
+```{r}
+churn_prob <- predict(interaction_mod_train, newdata = df_val, type = "response")
+churn_pred <- ifelse(churn_prob > 0.5, "Yes", "No")
+head(churn_pred)
+```
+
+We now create a confusion matrix to see how accurate we were.
+
+```{r}
+table(Predicted = churn_pred, Actual = df_val$churn)
+accuracy_score = (1397 + 306) / (1397 + 306 + 270 + 137)
+accuracy_score
+```
+
+Our model can predict customer churn with 80.7% accuracy given points for every predictor.
+
+## Conclusion
+
+Coefficients concluded below are significant values based on our final model (fourth model).
+
+-   Customers with fiber optic service have 32 times higher odds of churning compared to customers with no internet.
+
+-   Customers with DSL service have 5.25 times higher odds of churning compared to customers with no internet.
+
+-   Churn odds are reduced by 79% for customers on a one-year contract and reduced by 95% for customers on a two year contract compared to month-to-month customers.
+
+-   For each additional month of tenure, it decreases the odds of churning by about 6% (new customers are more likely to churn).
+
+-   Churn odds are 36% higher for customers who pay by electronic check compared to bank transfer automatic
+
+-   Paperless billing increases churn odds by 40%. This tells us that customers using paperless billings are less engaged or harder to retain.
+
+-   Senior citizens have 25% higher odds of churn.
+
+    **Interaction Term:**
+
+-   For month-to-month customers, each additional month of tenure significantly reduces churn risk (0.94). However, this protective effect is weaker for customers on longer contracts. The tenure x one year interaction (1.024) and tenure x two year interaction (1.033) indicate that for these groups, the decrease in churn with increasing tenure is much smaller. This makes sense because customer on longer contracts are already committed, so additional months of tenure do not reduce their churn risk as much as they do for month-to-month customers.
+
+Although factors like tenure and senior-citizen status influence customer churn, the most striking result from our model is the strong impact of internet service type. Customers with Fiber Optic or DSL service show substantially higher odds of churn compared to customers with no internet service (OR ≈ 31.7 for Fiber Optic and OR ≈ 5.25 for DSL). This suggests that customers who subscribe to internet plans are generally more likely to churn, possibly due to service quality issues, pricing, or expectations that differ from phone-only customers. While the model does not directly tell us why these customers are leaving, it clearly indicates that internet service type plays a major role in churn and deserves further investigation from the business team.
