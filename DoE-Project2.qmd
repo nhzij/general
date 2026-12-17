@@ -1,0 +1,200 @@
+---
+title: "Stat 210: Experimental Design"
+author: 
+  - "Prof. Clark"
+  - "Noah Zylstra"
+date: "Due Thursday, December 10"
+format: pdf
+editor: visual
+---
+
+## Import Libraries
+
+```{r,output=FALSE}
+#| include: false
+
+# we'll run these everytime so they are accessible for the R activities
+library(tidyverse)
+library(readxl)
+library(PairedData)
+library(DescTools)
+library(EnvStats)
+library(lme4)
+library(pbkrtest)
+library(car)
+library(perm)
+library(effects)
+library(tseries)
+library(FrF2)
+library(RLRsim)
+library(conf.design)
+library(rsm)
+library(mvtnorm)
+library(cfcdae)
+library(emmeans)
+library(mosaicCore)
+#library(oehlert)
+```
+
+# Project 2
+
+Directions: The goal of this project is to apply your experimental design and analysis skills to a "real-world" problem. The details are given below.
+
+As usual, write your explanations directly in the Quarto document. Your rendered page should be well-formatted and clear. You may comment your code, but don't rely on code comments to explain your solutions. Good solutions should typically include data visualization and written descriptions of what you are doing interwoven with code in `R`. You should interpret the results for me in writing - [don't assume your code is your answer]{.underline}.
+
+## The Question:
+
+Create a question that could be answered by a statistical research experiment. To be rich enough to work for this project make sure the question includes several treatments which could arise from combining two or more factors. Blocking to reduce variance would make the experiment more interesting as well and open up advanced design potential.
+
+## The Design:
+
+Based on your question and scenario above, design the experiment. What are the factors? How many observations will you make? Have you addressed cost and offset it with a power analysis (you can make up reasonable effect sizes to do so)? What are the hypotheses?
+
+Here's the deal:
+
+Super Awesome Airlines is trying to figure out the best way to sell first-class tickets. To do this, some random visitors to their website who are buying tickets on Flight 3416 from Seattle to Chicago O'Hare over the course of several weeks are shown different first-class ticket options. There are three different factors that are combined into 27 unique combinations; Food (Free Snacks; Free Meal; Free Unlimited Snacks and Meal)), Seats (Large Seat; Extra Leg Room Recliner; Heated Massage Recliner), and Bonus (None; Personal Flight Attendant; Personal Bathroom and Flight Attendant). Some combinations may not be considered "first class", especially the Seat-Snack-None combo, but the economy for this airline is pretty crappy so for these guys it is. In addition, there are two groups of people that are shown this: online shoppers, who are asked to take a survey and shown pictures, and in-person people, who are offered a \$5 pretzel voucher at the gate to go in the plane and see the options in a mini-tour for themselves (a blocking variable – the airline doesn't assign who comes in) At the end of the survey, customers are asked how much they would be willing to pay for the ticket. The goal of the company is to maximize profit while also selling all of their plane tickets, so they want to price out the seats appropriately for each flight so people will buy the first-class tickets. They also want to know which type of ticket is the most lucrative so they know what kind of seats and amenities to install into their planes. The actual statistic of interest for each group is the profit (avg. ticket price that people are willing to pay - price it costs the airline for one ticket (food, staff, maintenance for those fancy recliners, etc.)
+
+The dataframe will look as follows:
+
+Cols: SurveyType (InPerson or Online), Food (factor), Seats (factor), Bonus (factor), PriceWilling, TicketCost (fixed for each ticket type), ProfitWilling (PriceWilling - TicketCost).
+
+TicketCost for each ticket is determined simply by the combination of factors. For example, Free Snacks costs the airline \$4 per ticket, Free Meal costs \$12, and Free Unlimited Snacks and Meal costs \$17. Large Seat costs the airline \$1.25 per ticket, Extra Leg Room Recliner costs \$2.50, and the best seat costs \$4 per ticket. The Bonus costs \$0 for none, \$15 for a personal flight attendant, and \$16 for a personal flight attendant and bathroom. Combining these gets the cost per flight.
+
+This is all set up except for the response in the excel provided.
+
+Each of the 27 groups has three respondents for each survey type, making a total of 162 people in the dataset, one for each game of the MLB season. The thing we care about is ProfitWilling.
+
+H0: The profit for each of the first class options does not significantly differ from each other, so it doesn't really matter what the airline does with first-class tickets purely profit-wise.
+
+Ha: The profit is significantly different for some of the combinations than the others.
+
+## The Data:
+
+Once you have created your scenario and design above, send me a preliminary draft of your project. I will create a dataset for you to investigate. You should send me a dataframe that includes all the variables pre-made with the exception of the response, which you can preset to be all zeros. I will generate the response variable for you and send it back to you for analysis.
+
+(In a sense there will be a "right answer" that I used to construct the data. Maybe it includes interaction maybe not? Maybe a transformation would be helpful. Maybe some effects are zero and others are significant.)
+
+```{r}
+#Import the data
+df <- read.csv("FinalProjData.csv")
+head(df)
+```
+
+## The Analysis:
+
+Complete the statistical analysis and draw the conclusions to the research. A short list of items that are part of any good analysis is as follows:
+
+1.  Explanation of experiment including design, factors, etc. (Which could have been done already above.)
+
+See the Design section.
+
+2.  Hypothesis and model definitions, which could be refined and simplified later, e.g., if there is no interaction observed, it could be dropped from the model.
+
+......................
+
+3.  Visualization of Data including looking for interactions.
+
+First, I will transform the data into factors so it's actually usable.
+
+```{r}
+df <- df |>
+  mutate(SurveyType = factor(SurveyType, levels = c("In Person", "Online")),
+         Food = factor(Food, levels = c("Snack", "Meal", "Snack+Meal")),
+         Seats = factor(Seats, levels = c("Legroom", "Recliner", "HeatMass")),
+         Bonus = factor(Bonus, levels = c("None", "Attendant", "Att+Bathroom")))
+head(df)
+```
+
+Time for EDA. I will first look at boxplots for ProfitWilling for each factor.
+
+```{r}
+#ProfitWilling based on food type
+ggplot(df, aes(x = Food, y = ProfitWilling)) +
+  geom_boxplot()
+#ProfitWilling based on seat type
+ggplot(df, aes(x = Seats, y = ProfitWilling)) +
+  geom_boxplot()
+#ProfitWilling based on bonus features
+ggplot(df, aes(x = Bonus, y = ProfitWilling)) +
+  geom_boxplot()
+```
+
+Based on the initial boxplots, here are the potential associations that I'm seeing:
+
+Food: Providing a snack alone appears to be the best option, as adding more food appears to actually make profit negative. People aren't willing to pay enough extra to justify the cost of more food.
+
+Seats: It looks like we make roughly the same amount of profit for all three of them, meaning that the people pay about as much more as the seats cost.
+
+Bonus: These appear to be starkly and definitively not worth it, looking at the boxplot.
+
+Now we will check for interaction between the variables.
+
+```{r}
+#Interaction between Food and Seat
+ggplot(df, aes(x = Food, y = ProfitWilling, group = Seats, color = Seats)) +
+  geom_point() +
+  geom_line(stat = "summary", linewidth = 1)
+#Interaction between Food and Bonus
+ggplot(df, aes(x = Food, y = ProfitWilling, group = Bonus, color = Bonus)) +
+  geom_point() +
+  geom_line(stat = "summary", linewidth = 1)
+#Interaction between Seat and Bonus
+ggplot(df, aes(x = Seats, y = ProfitWilling, group = Bonus, color = Bonus)) +
+  geom_point() +
+  geom_line(stat = "summary", linewidth = 1)
+```
+
+It looks like there may be some interaction between Food and Seats, although it's kind of hard to tell with the lines so close together. I would be hesitant to assume any interaction with Bonus, although the lines aren't perfectly parallel, so it's possible. However, I don't expect it to be statistically significant.
+
+.........................
+
+4.  Checking validity of ANOVA assumptions.
+
+```{r}
+#Check ANOVA Assumptions
+air_aov <- aov(ProfitWilling ~ Food * Seats * Bonus + SurveyType, df)
+plot(air_aov, c(1,2))
+```
+
+This is really, really good. The residuals seem to be pretty evenly distributed across all the data, and the Q-Q plot shows pretty normal data, especially considering how it looks for many datasets. The left tail is a little bit thin, but not much, and the rest of it looks very solid.
+
+.........................
+
+5.  Statistical analysis, e.g., ANOVA, comparisons, etc. If there were blocking variables, was the blocking effective?
+
+First, we'll fit an initial model with everything.
+
+```{r}
+#ANOVA
+anova(air_aov)
+```
+
+As suspected, none of the interactions are statistically significant, so let's remove those.
+
+```{r}
+air_aov_2 <- aov(ProfitWilling ~ Food + Seats + Bonus + SurveyType, df)
+anova(air_aov_2)
+```
+
+It also looks like our blocking variable of SurveyType doesn't mean anything. Out of curiosity, let's see if anything in the model changes without it.
+
+```{r}
+air_aov_3 <- aov(ProfitWilling ~ Food + Seats + Bonus, df)
+anova(air_aov_3)
+```
+
+Nothing about significance changes. So let's discuss what we do see. Food and Bonus are our statistically significant variables, which is what we expected from the boxplots. Bonus is more significant, but food also has a microscopic p-value.
+
+.............................
+
+## The Conclusion:
+
+Summarize the findings of your experiment.
+
+The ultimate conclusion that I noticed from the plots is that this airline might be going under. Customers are not usually willing to pay as much for tickets as it costs the airline. However, based on this study, there is hope that with the right combination of factors for first class tickets, profits can increase. Based on the study, there are two main factors that help the potential profit of the airline: the food they offer and the bonus features. Specifically, once we look at the boxplots, we can see that simpler is better: a snack and no bonus features resulted in the best profit potential for the airline. The increased cost that the airline incurs when upgrading snacks or bonuses is too much, and customers aren't willing to pay enough extra to offset that cost. Practically, this is what the airline should do moving forward regarding their first class seats (which are starting to sound like "economy plus").
+
+## The Reflection:
+
+What did you learn from this project? What could you have done differently in hindsight? How have your modeling and design skills improved this semester?
+
+While working on the project, I kind of wished I had done something a little bit more with the design of the experiment. Specifically, I would have liked to have factors that would actually be likely to interact with each other, like maybe seat recliners and presence of a cupholder (that's not necessarily a great example, but the gist of it is, maybe if somebody has a recliner, they would be more likely to expect a cupholder). In addition, my blocking variable ended up not being significant, which I was hoping for, but it did make it slightly less interesting. My modeling and design skills have definitely improved this semester just because I know how to do it now – before, I would always just analyze pre-done experiments, so being the one actually designing and creating the experiment was pretty cool.

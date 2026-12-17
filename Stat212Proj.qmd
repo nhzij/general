@@ -1,0 +1,229 @@
+---
+title: "Stat212Project"
+format: pdf
+editor: visual
+---
+
+## STAT 212 Programming Final Project
+
+For my final project, I will be using the Lahman baseball database to track pitching trends. I have two research questions that I will attempt to answer.
+
+**Research Question #1**: How have the rates of the three true outcomes (strikeouts, walks, and home runs) changed over time? How have major MLB rule changes impacted this?
+
+```{r}
+library(Lahman)
+library(tidyverse)
+library(ggplot2)
+```
+
+**EDA**
+
+```{r}
+pitch <- Lahman::Pitching
+head(pitch)
+```
+
+First, let's examine strikeouts over the years. We know they've skyrocketed recently, but how has that changed over time?
+
+```{r}
+#Strikeout Percentage over time  
+pitch |>   
+  group_by(yearID) |>   
+  summarize(soavg = sum(SO) / sum(BFP)) |>   
+  ggplot(aes(x = yearID, y = soavg)) +   
+  geom_point() +   
+  geom_line() +   
+  ggtitle("MLB Strikeout Percentage over Time") +   
+  geom_vline(xintercept = 1970, color = "red") +   
+  geom_vline(xintercept = 2021, color = "blue")
+```
+
+The red line here represents the mound being lowered from 15 inches to 10, starting in the 1970 season. We can see strikeouts spiking in the decade leading up to this, and then having a slight decline afterwards before sharply curving upwards in the 2020. Strikeouts appear to be plateauing a bit nowadays, which coincides with MLB's crackdown on foreign substances like Spider-Tack (2021). I put this on the graph because it did shift pitching strategy in a major way especially at the time, and it's also pretty close to the implementation of the pitch clock (2023), both of which are major changes to pitching, and this seems like a good era delimiter for the next years to come.
+
+Does more strikeouts lead to more walks? Is strikeout-to-walk ratio consistent year over year?
+
+```{r}
+#Strikeout to Walk Ratio over time  
+pitch |>   group_by(yearID) |>   
+  summarize(sobb = sum(SO) / sum(BB)) |>   
+  ggplot(aes(x = yearID, y = sobb)) +   
+  geom_point() +   geom_line() +   
+  ggtitle("MLB Strikeout to Walk Ratio over Time") +   
+  geom_vline(xintercept = 1970, color = "red") +   
+  geom_vline(xintercept = 2021, color = "blue")
+```
+
+This tends to fluctuate with strikeout rate although it rises more slowly. So as strikeouts increase, walks also increase, but not as much as strikeouts do. If this goes far enough, it could certainly disrupt the balance of the game. It's cool how we see the drastic shift around 1970, again with the lowering of the mound. We can also see 2021 on the graph, waiting for its judgement until future years have passed.
+
+One complaint that fans have had with MLB recently is the number of "three true outcomes" (strikeouts, walks, and homeruns). Based on what we've seen, this seems to hold up, but what are the actual 3 true outcome percentages over time?
+
+```{r}
+#Three true outcomes percentages over time  
+pitch |>   group_by(yearID) |>   
+  summarize(tto = (sum(SO) + sum(BB) + sum(HR)) / sum(BFP)) |>   
+  ggplot(aes(x = yearID, y = tto)) +   
+  geom_point() +   
+  geom_line() +   
+  ggtitle("MLB Three True Outcomes percentage over Time") +   
+  geom_vline(xintercept = 1970, color = "red") +   
+  geom_vline(xintercept = 2005, color = "purple") +   
+  geom_vline(xintercept = 2021, color = "blue")
+```
+
+**Summary**
+
+Interestingly, this didn't change as much as you would think with the fluctuations in strikeouts and walks until recently. We do see the general climbing trend until 1970, when it halted for a bit and then climbed again throughout the 80s and 90s. I included 2005 as the purple line representing when MLB cracked down on steroids. Interestingly, three true outcome percentages spiked, not decreased, after this, which surprised me, as I always thought of the steriod era as one of strikeouts, walks, and home runs. My theory for why this actually is is because the average MLB player tries to play for three true outcomes today, as it's much harder to survive without power in the power pitching age of modern MLB. And the superstars of the league such as Shohei Ohtani, Aaron Judge, Pete Crow-Armstrong, and Ronald Acuna still rely on the three true outcomes quite a bit even as they use their speed and fielding to great advantage.
+
+**Research Question #2**: Do different teams target different "types" of pitchers?
+
+There has been a good amount of talk in Cubs circles that I loosely follow online about how the Cubs only target pitchers who don't strike people out and have low velocity. From the data that we have, it it possible to discern a difference in teams targeting, for example, strikeouts?
+
+For this analysis, we will only look at data from 2021-2025.
+
+```{r}
+#Filter the data
+pitch_mod <- pitch |>
+  filter(yearID > 2020)
+head(pitch_mod)
+```
+
+**EDA**
+
+Let's look at the total strikeouts, walks, and home runs, for each team over this 5 year stretch. We will see if we can identify any trends with teams.
+
+```{r}
+#Total strikeouts by teams
+pitch_mod |>
+  mutate(teamID = fct_collapse(teamID, OAK = c("OAK", "ATH"))) |>
+  group_by(teamID) |>
+  summarize(total_strikeouts = sum(SO)) |>
+  ggplot(aes(x = fct_reorder(teamID, total_strikeouts, .desc = TRUE),
+             y = total_strikeouts)) +
+  geom_col() +
+  labs(x = "team") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+```
+
+We see a very slow descent from the top teams in terms of total strikeouts, with the Rockies squarely at the bottom (which makes sense because of their stadium). It is interesting how low Saint Louis is as well, which is not something I expected. My Cubs sit a bit below the middle of the pack, but they aren't in the bottom five like the fans probably think they are.
+
+```{r}
+#Total walks by teams
+pitch_mod |>
+  mutate(teamID = fct_collapse(teamID, OAK = c("OAK", "ATH"))) |>
+  group_by(teamID) |>
+  summarize(total_walks = sum(BB)) |>
+  ggplot(aes(x = fct_reorder(teamID, total_walks, .desc = TRUE),
+             y = total_walks)) +
+  geom_col() +
+  labs(x = "team") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+```
+
+In this graph, you want to be on the right side, pretty much universally, and it's no surprise to see the league's perennial bottom-dwellers such as the Angels, White Sox (remember, this data doesn't include 2026) and Rockies on the left side. The two clearly best teams are teams that are renowned for pitching. It seems giving up less walks is a very good recipe for success. Cubs are middle of the pack.
+
+```{r}
+#Total home runs allowed by teams
+pitch_mod |>
+  mutate(teamID = fct_collapse(teamID, OAK = c("OAK", "ATH"))) |>
+  group_by(teamID) |>
+  summarize(total_hr = sum(HR)) |>
+  ggplot(aes(x = fct_reorder(teamID, total_hr, .desc = TRUE),
+             y = total_hr)) +
+  geom_col() +
+  labs(x = "team") +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+```
+
+**Summary**
+
+This one does see some pretty major differences. The Nationals and Rockies give up the most tanks by far. The Rockies is expected because of their ballpark, but seeing the Nationals as the clear winner is surprising – they're bad, but not that bad. The Reds with their bandbox stadium are no surprise at three, then my Cubs at four, but from four to 28 is all pretty similar. The clear best preventers of the longball are the Cardinals (which is super interesting, since they also don't strike guys out – leading me to believe they're the kings of the ground ball) and the Giants, who have had good pitching over the years and play in a home run preventing ballpark.
+
+**Modeling**
+
+Finally, let's dip our toes into some statistical modeling to see if these differences are statistically significant.
+
+```{r}
+pitch_mod <- pitch_mod |>
+  mutate(teamID = fct_collapse(teamID, OAK = c("OAK", "ATH")))
+
+#Strikeouts
+so_modl <- lm(SO ~ teamID, pitch_mod)
+summary(so_modl)
+```
+
+Teams with statistically significant differences in Strikeouts compared to other teams (in order of significance): Houston, Cleveland, San Diego, Chicago White Sox, Philadelphia, San Francisco, New York Yankees.
+
+```{r}
+#Walks
+bb_modl <- lm(BB ~ teamID, pitch_mod)
+summary(bb_modl)
+```
+
+Teams with statistically significant differences in Walks compared to other teams (in order of significance): Chicago White Sox, Colorado, Cleveland, Washington, St. Louis, Houston
+
+```{r}
+#Home Runs
+hr_modl <- lm(HR ~ teamID, pitch_mod)
+summary(hr_modl)
+```
+
+Teams with statistically significant differences in Home Runs compared to other teams (in order of significance): Washington, Colorado.
+
+**Summary**
+
+It looks like strikeouts and walks carry more statistical significant differences in teams than Home Runs, suggesting some teams probably do target or develop strikeouts better, and some teams are legitimiately better in collecting or training pitchers to prevent walks. The teams that showed up on both statistically significant lists were the Houston Astros, Cleveland Guardians, and Chicago White Sox.
+
+**Extra Stuff (Not part of the Project)**
+
+I made a couple of other graphs and things, just for fun and to poke around, and figured I would stick them at the end here rather than deleting them entirely. This isn't part of the project and isn't really answering any deep questions.
+
+```{r}
+
+#Complete games over time
+
+pitch |>
+  group_by(yearID) |>
+  summarize(cgsum = sum(CG)) |>
+  ggplot(aes(x = yearID, y = cgsum)) +
+  geom_point() +
+  geom_line() +
+  ggtitle("MLB Complete Games over Time")
+
+```
+
+What about complete games as a percentage of total games?
+
+```{r}
+pitch |>
+  group_by(yearID) |>
+  summarize(cgavg = sum(CG) / sum(GS)) |>
+  ggplot(aes(x = yearID, y = cgavg)) +
+  geom_point() +
+  geom_line()
+  ggtitle("MLB Complete Games over Time by Percentage of Starts")
+```
+
+This shows a much more linear downward trend, though it's leveling out very close to zero now.
+
+Time for one last weird time series before we move on to something else. Are we getting more or less balks than we used to?
+
+```{r}
+pitch |>
+  group_by(yearID) |>
+  summarize(balkpct = (sum(BK) / sum(BFP))) |>
+  ggplot(aes(x = yearID, y = balkpct)) +
+  geom_point() +
+  geom_line() +
+  ggtitle("MLB Balk percentage over Time")
+```
+
+Not really. Except what's that outlier season with a ton of balks?
+
+```{r}
+pitch |>
+  group_by(yearID) |>
+  summarize(bkavg = sum(BK) / sum(BFP)) |>
+  arrange(desc(bkavg))
+```
+
+1988 had way more balks than any other year. You wouldn't really notice by the percentage on the table, but the graph stands out. Upon research, it looks like they changed the balk rule that year and made a point of strictly enforcing it. An interesting tidbit.
